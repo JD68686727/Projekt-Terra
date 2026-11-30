@@ -235,13 +235,13 @@ test('autopilot strips terrain layer by layer', async ({ page }) => {
   const p1 = await pos();
   // It strips the surface layers sideways instead of diving straight at the core.
   expect(Math.abs(p1.x - p0.x)).toBeGreaterThan(25);
-  expect(p1.band).toBeLessThanOrEqual(1);
+  expect(p1.band).toBeLessThanOrEqual(3); // flat layer grid starts at the highest terrain point
   expect(p1.d - p0.d).toBeGreaterThan(150);
   // Manual input wins over the autopilot.
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(600);
   await page.keyboard.up('KeyW');
-  expect(await page.evaluate(() => window.__game!.stats.destroyed)).toBeGreaterThan(30);
+  await page.waitForFunction(() => window.__game!.stats.destroyed > 30, null, { timeout: 30000 });
   expect(errors).toEqual([]);
 });
 
@@ -285,7 +285,43 @@ test('autopilot deploys the swarm, places emitters and re-deploys by itself', as
   });
   await page.waitForFunction(() => window.__game!.nano.active, null, { timeout: 30000 });
   await page.waitForFunction(() => window.__game!.emitters.length >= 1, null, { timeout: 60000 });
-  expect(await page.evaluate(() => window.__game!.stats.destroyed)).toBeGreaterThan(30);
+  await page.waitForFunction(() => window.__game!.stats.destroyed > 30, null, { timeout: 30000 });
+  expect(errors).toEqual([]);
+});
+
+test('Waffenverbund: autopilot uses swarm and emitters without the single Auto upgrades; manual fire uses all weapons', async ({ page }) => {
+  const errors = collectErrors(page);
+  await start(page, URL + '?seed=777');
+  await page.evaluate(() => {
+    const g = window.__game!;
+    const l = g.progression.levels;
+    l.autoTarget = 1;
+    l.nanoUnlock = 1;
+    l.emitterUnlock = 1;
+    l.emitterCount = 2;
+    l.pulseUnlock = 1;
+    l.drillUnlock = 1;
+    l.multiWeapon = 1;
+    l.laserDamage = 6;
+    g.applyUpgrades();
+    g.autoMode = true;
+  });
+  await page.waitForFunction(() => window.__game!.nano.active && window.__game!.emitters.length >= 1, null, { timeout: 60000 });
+  // Manual play: laser selected, hold fire -> with the upgrade the pulse cannon fires as well; without it it does not.
+  const pulseFired = (multi: number) =>
+    page.evaluate((m) => {
+      const g = window.__game! as any;
+      g.autoMode = false;
+      g.progression.levels.multiWeapon = m;
+      g.pulse.cooldownLeft = 0;
+      g.weapon = 'laser';
+      g.input.fire = true;
+      for (let i = 0; i < 6; i++) g.tick(1 / 60);
+      g.input.fire = false;
+      return !g.pulse.ready;
+    }, multi);
+  expect(await pulseFired(0)).toBe(false);
+  expect(await pulseFired(1)).toBe(true);
   expect(errors).toEqual([]);
 });
 

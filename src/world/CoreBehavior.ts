@@ -77,7 +77,7 @@ export class CoreBehavior {
     const s = this.sites[core];
     let diff = Math.atan2(y - s.y, x - s.x) - d.gapAngle;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    return Math.abs(diff) < GAP_WIDTH / 2 ? 3 : 0.5;
+    return Math.abs(diff) < GAP_WIDTH / 2 ? 2.6 : 0.5;
   }
 
   /** Index of the core a cell belongs to, or -1. */

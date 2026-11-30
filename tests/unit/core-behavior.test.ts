@@ -89,7 +89,7 @@ describe('core behaviours', () => {
     const { b } = setup(4);
     const d = b.dyn[0];
     d.gapAngle = 0;
-    expect(b.multAt(0, 36, 32)).toBe(3); // east, inside the arc
+    expect(b.multAt(0, 36, 32)).toBe(2.6); // east, inside the arc
     expect(b.multAt(0, 28, 32)).toBe(0.5); // west
     const half = GAP_WIDTH / 2;
     expect(b.multAt(0, 32 + Math.cos(half + 0.2) * 5, 32 + Math.sin(half + 0.2) * 5)).toBe(0.5);

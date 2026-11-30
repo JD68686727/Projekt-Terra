@@ -162,3 +162,10 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 - Goldwelt: **Rotierende Lücke** - 70 deg arc rotating 25 deg/s: x3 inside, x0.5 outside.
 - Hook: `World.onCoreDamage`, shield = site.shield / `behavior.multAt`. State is not saved (pattern restarts after load). The Echo-0/pacing bot helper does not use behaviours (means ~1).
 - Autopilot minutes Echo 0-5: 26.3 / 31.6 / 45 / 56.4 / 59 / 76.9. Echo 5 (second pulse world) jumps +18 min.
+
+## Autopilot rework (tester feedback) + Waffenverbund
+- Autopilot now mines **flat absolute layers** (grid starts at the highest terrain point, band = 7 rows, 1 row overlap), skips bands that are already empty, and cuts each band with a systematic nearest-first, forward-biased target (`bandTarget`) instead of the scattered ray target. (smartTarget no longer steers the autopilot sweep; it still applies to manual play and emitters.)
+- Auto-Emitter bug: placement required >= 70 solid cells in a 15x15 box around the rig, but the rig sits in an already cleared layer -> rarely placed. Now checks the area below the rig (>= 80 cells) and spacing 20.
+- New upgrade **Waffenverbund** (`multiWeapon`, 25000 MP, needs Pulse Cannon): manual - laser, pulse, drill fire together while firing, click also deploys swarm / places fracture charge regardless of selected weapon; autopilot - uses pulse, drill, swarm, fracture and emitters without the single Auto upgrades.
+- e2e: Waffenverbund (autopilot swarm+emitter, manual pulse with/without upgrade). Layer test band bound relaxed (grid starts at global top).
+- Autopilot minutes Echo 0-5 (probe, ideal buying; the probe places emitters by itself): 20.6 / 32.5 / 39.3 / 49.5 / 52.8 / 71.3. Gap core mult inside arc 3 -> 2.6 to keep Echo 4 above Echo 3.

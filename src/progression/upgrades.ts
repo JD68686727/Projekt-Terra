@@ -18,6 +18,7 @@ export type UpgradeId =
   | 'autoNano'
   | 'autoFracture'
   | 'autoEmitter'
+  | 'multiWeapon'
   | 'emitterUnlock'
   | 'emitterCount'
   | 'emitterPower'
@@ -74,6 +75,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
   { id: 'autoNano', group: 'auto', name: 'Auto-Schwarm', desc: 'Autopilot setzt den Nanoschwarm selbst und zieht ihn nach, sobald seine Zone abgetragen ist', baseCost: 4200, growth: 1, maxLevel: 1, requires: 'nanoUnlock' },
   { id: 'autoFracture', group: 'auto', name: 'Auto-Fracture', desc: 'Autopilot zündet Bruchladungen selbst, wenn viel Resonanzmaterial in Reichweite liegt', baseCost: 7000, growth: 1, maxLevel: 1, requires: 'fractureUnlock' },
   { id: 'autoEmitter', group: 'auto', name: 'Auto-Emitter', desc: 'Autopilot platziert freie Emitter selbst an materialreichen Stellen', baseCost: 2500, growth: 1, maxLevel: 1, requires: 'emitterUnlock' },
+  { id: 'multiWeapon', group: 'auto', name: 'Waffenverbund', desc: 'Alle freigeschalteten Waffen arbeiten gleichzeitig: Laser, Pulse, Bohrer, Schwarm, Bruchladung und Emitter – auch im Autopilot', baseCost: 25000, growth: 1, maxLevel: 1, requires: 'pulseUnlock' },
   { id: 'emitterUnlock', group: 'auto', name: 'Laser-Emitter', desc: 'Stationärer Auto-Laser [E] platziert', baseCost: 25, growth: 1, maxLevel: 1, currency: 'rf' },
   { id: 'emitterCount', group: 'auto', name: 'Emitter-Slots', desc: '+1 Emitter', baseCost: 40, growth: 1.8, maxLevel: 5, currency: 'rf', requires: 'emitterUnlock' },
   { id: 'emitterPower', group: 'auto', name: 'Emitter-Leistung', desc: '+30 % Emitter-Schaden', baseCost: 700, growth: 2.1, maxLevel: 20, requires: 'emitterUnlock' },

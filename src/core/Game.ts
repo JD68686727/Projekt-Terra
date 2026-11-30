@@ -437,7 +437,8 @@ export class Game {
     const dx = Math.floor(this.drone.x);
     const dy = Math.floor(this.drone.y);
 
-    if (p.level('autoNano') > 0 && p.nanoUnlocked()) {
+    const all = p.level('multiWeapon') > 0;
+    if ((p.level('autoNano') > 0 || all) && p.nanoUnlocked()) {
       let busy = 0;
       if (this.nano.active) for (let i = 0; i < Math.floor(this.nano.stats.count); i++) busy += this.nano.cutting[i];
       this.nanoIdle = this.nano.active && busy === 0 ? this.nanoIdle + 0.5 : 0;
@@ -465,16 +466,17 @@ export class Game {
       }
     }
 
-    if (p.level('autoFracture') > 0 && p.fractureUnlocked() && this.fracture.ready && this.laserOn && this.beam.hit) {
+    if ((p.level('autoFracture') > 0 || all) && p.fractureUnlocked() && this.fracture.ready && this.laserOn && this.beam.hit) {
       const bx = Math.floor(this.beam.endX);
       const by = Math.floor(this.beam.endY);
       const a = this.solidAround(bx, by, 5);
       if (a.resonant >= 4 && a.solid >= 50 && this.fracture.place(this.drone.x, this.drone.y, this.beam.endX, this.beam.endY)) this.sfx.purchase();
     }
 
-    if (p.level('autoEmitter') > 0 && this.emitters.length < p.maxEmitters() &&
-        !this.emitters.some((e) => Math.hypot(e.x - this.drone.x, e.y - this.drone.y) < 25) &&
-        this.solidAround(dx, dy, 7).solid >= 70) {
+    // Emitters go where there is material below/around the rig (the rig itself sits in a cleared layer).
+    if ((p.level('autoEmitter') > 0 || all) && p.maxEmitters() > 0 && this.emitters.length < p.maxEmitters() &&
+        !this.emitters.some((e) => Math.hypot(e.x - this.drone.x, e.y - this.drone.y) < 20) &&
+        this.solidAround(dx, dy + 6, 7).solid >= 80) {
       this.placeEmitter();
     }
   }
@@ -609,22 +611,25 @@ export class Game {
 
     this.destroyedThisTick = 0;
     this.firing = this.input.fire || this.input.keys.has('Space');
-    if (this.firing && this.weapon === 'pulse') this.firePulse(this.aim.x, this.aim.y);
+    const p = this.progression;
+    // Waffenverbund: every unlocked weapon works at the same time, whichever is selected.
+    const multi = p.level('multiWeapon') > 0;
+    if (this.firing && (this.weapon === 'pulse' || (multi && p.pulseUnlocked()))) this.firePulse(this.aim.x, this.aim.y);
     this.pulse.update(this.world, h);
     // Latched clicks: taps shorter than one frame still count; Space acts as a click on its rising edge.
     const space = this.input.keys.has('Space');
     const click = this.input.consumeClick() || (space && !this.prevFire);
     this.prevFire = space;
-    if (this.firing && this.weapon === 'drill' && this.drill.fire(this.drone.x, this.drone.y, this.aim.x, this.aim.y)) {
+    if (this.firing && (this.weapon === 'drill' || (multi && p.drillUnlocked())) && this.drill.fire(this.drone.x, this.drone.y, this.aim.x, this.aim.y)) {
       this.sfx.blast();
     }
-    if (click && this.weapon === 'nano') {
+    if (click && (this.weapon === 'nano' || (multi && p.nanoUnlocked()))) {
       if (Math.hypot(this.aim.x - this.drone.x, this.aim.y - this.drone.y) <= 130) {
         this.nano.deploy(this.aim.x, this.aim.y);
         this.sfx.purchase();
-      } else this.sfx.denied();
+      } else if (this.weapon === 'nano') this.sfx.denied();
     }
-    if (click && this.weapon === 'fracture' && !this.fracture.place(this.drone.x, this.drone.y, this.aim.x, this.aim.y)) {
+    if (click && (this.weapon === 'fracture' || (multi && p.fractureUnlocked())) && !this.fracture.place(this.drone.x, this.drone.y, this.aim.x, this.aim.y) && this.weapon === 'fracture') {
       this.sfx.denied();
     }
     this.drill.update(this.world, h);
@@ -636,9 +641,9 @@ export class Game {
     // Holding the mouse button / Space takes over manual aiming.
     let tx = this.aim.x;
     let ty = this.aim.y;
-    const manualLaser = this.firing && this.weapon === 'laser';
+    const manualLaser = this.firing && (this.weapon === 'laser' || multi);
     this.laserOn = manualLaser;
-    if (!manualLaser && (this.weapon === 'laser' || this.autoMode)) {
+    if (!manualLaser && (this.weapon === 'laser' || multi || this.autoMode)) {
       const t = this.autoTarget;
       if (this.pathTarget.found) {
         tx = this.pathTarget.x;
@@ -646,7 +651,7 @@ export class Game {
         this.laserOn = true;
       } else {
         const lost = t.found && this.world.getMat(Math.floor(t.x), Math.floor(t.y)) === Mat.Air;
-        if (lost || ++this.autoScan >= 8) {
+        if (lost || ++this.autoScan >= (this.apSweep && this.autoMode ? 3 : 8)) {
           this.autoScan = 0;
           let bx = this.apActive ? this.apGx : ax;
           let by = this.apActive ? this.apGy : ay;
@@ -658,7 +663,8 @@ export class Game {
             bx = 0;
             by = 0;
           }
-          findTarget(this.world, this.drone.x, this.drone.y, this.laser.stats.range, 48, this.progression.materialAware(), t, bx, by);
+          if (this.autoMode && this.apActive && this.apSweep) this.bandTarget(t);
+          else findTarget(this.world, this.drone.x, this.drone.y, this.laser.stats.range, 48, this.progression.materialAware(), t, bx, by);
         }
         if (t.found) {
           tx = t.x;
@@ -668,8 +674,8 @@ export class Game {
       }
     }
     if (this.autoMode) {
-      if (this.laserOn && this.progression.level('autoPulse') > 0 && this.pulse.ready) this.firePulse(tx, ty);
-      if (this.apBlocked && this.progression.level('autoDrill') > 0 &&
+      if (this.laserOn && (this.progression.level('autoPulse') > 0 || multi) && this.pulse.ready) this.firePulse(tx, ty);
+      if (this.apBlocked && (this.progression.level('autoDrill') > 0 || multi) &&
           this.drill.fire(this.drone.x, this.drone.y, this.drone.x + this.apGx * 40, this.drone.y + this.apGy * 40)) {
         this.sfx.blast();
       }
@@ -715,6 +721,11 @@ export class Game {
   private apK = 0;
   private apDir = 1;
   private apStartX = 0;
+  /** Top of the flat layer grid (highest terrain point); layers are absolute rows below it. */
+  private apBase = 0;
+  /** True while the autopilot sweeps a layer (laser then cuts the band systematically). */
+  private apSweep = false;
+  private apBandY = 0;
 
   /**
    * Autopilot: strip-mines layer by layer. It sweeps horizontally along the terrain
@@ -751,6 +762,40 @@ export class Game {
     return cc.found ? cc : null;
   }
 
+  /** True if no solid cell lies in rows [y0, y0+h) across columns lo..hi (sampled every 2nd column). */
+  private bandEmpty(lo: number, hi: number, y0: number, h: number): boolean {
+    for (let y = Math.floor(y0); y < y0 + h; y++) {
+      for (let x = Math.floor(lo); x <= hi; x += 2) if (this.world.getMat(x, y) !== Mat.Air) return false;
+    }
+    return true;
+  }
+
+  /** Nearest solid cell inside the current layer band (forward-biased): cuts the layer evenly, front to back. */
+  private bandTarget(out: TargetResult): void {
+    const w = this.world;
+    const d = this.drone;
+    const R = Math.floor(this.laser.stats.range);
+    const y0 = Math.floor(this.apBandY) - 4; // one row of overlap above and below the 7-row band
+    let best = Infinity;
+    out.found = false;
+    for (let y = y0; y <= y0 + 8; y++) {
+      for (let x = Math.floor(d.x) - R; x <= Math.floor(d.x) + R; x++) {
+        if (w.getMat(x, y) === Mat.Air) continue;
+        const dx = x + 0.5 - d.x;
+        const dy = y + 0.5 - d.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > R) continue;
+        const score = dist * (dx * this.apDir > 0 ? 1 : 1.6);
+        if (score < best) {
+          best = score;
+          out.x = x + 0.5;
+          out.y = y + 0.5;
+          out.found = true;
+        }
+      }
+    }
+  }
+
   private autopilotStep(): void {
     this.apTick++;
     this.apAx = 0;
@@ -779,8 +824,12 @@ export class Game {
       this.apReady = true;
       this.apStartX = d.x;
       this.apDir = d.x < w.width / 2 ? 1 : -1;
-      this.apK = Math.max(0, Math.round((d.y - surfaceY(Math.floor(d.x), w)) / BAND_H));
+      let top = Infinity;
+      for (let x = 0; x < w.width; x += 8) top = Math.min(top, surfaceY(x, w));
+      this.apBase = Math.floor(top);
+      this.apK = Math.max(0, Math.floor((d.y - this.apBase) / BAND_H));
     }
+    this.apSweep = false;
     let gx: number;
     let gy: number;
     let speed = 1;
@@ -800,8 +849,12 @@ export class Game {
         this.apDir = 1;
         this.apK++;
       }
+      // Flat layers: skip bands that are already empty across the sweep window.
+      for (let guard = 0; guard < 60 && this.bandEmpty(lo, hi, this.apBase + this.apK * BAND_H, BAND_H); guard++) this.apK++;
       const xa = Math.min(w.width - 2, Math.max(2, d.x + this.apDir * 6));
-      const yd = surfaceY(Math.floor(xa), w) + this.apK * BAND_H - 1.5;
+      const yd = this.apBase + this.apK * BAND_H + BAND_H / 2;
+      this.apSweep = true;
+      this.apBandY = yd;
       const dx = xa - d.x;
       const dy = yd - d.y;
       const len = Math.hypot(dx, dy) || 1;
