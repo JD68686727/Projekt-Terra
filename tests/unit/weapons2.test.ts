@@ -195,3 +195,21 @@ describe('NanoSwarm', () => {
     expect(s.active).toBe(false);
   });
 });
+
+describe('NanoSwarm vs Core Material', () => {
+  it('prefers core cells over adjacent rock and wears them down', () => {
+    const w = solidWorld(Mat.Stone);
+    for (let y = 60; y <= 68; y++) for (let x = 60; x <= 68; x++) w.setMat(x, y, Mat.CoreMaterial);
+    const hp0 = w.getHp(64, 64);
+    const s = new NanoSwarm({ count: 16, dps: 30, leash: 14, speed: 22 });
+    s.deploy(64.5, 64.5);
+    for (let i = 0; i < 60 * 5; i++) s.update(w, DT);
+    let coreLoss = 0;
+    for (let y = 60; y <= 68; y++) for (let x = 60; x <= 68; x++) coreLoss += hp0 - w.getHp(x, y);
+    // 16 nanos x 30 dps x 6 (core multiplier) x 5 s, minus rounding losses: clearly > what plain dps would do.
+    expect(coreLoss).toBeGreaterThan(16 * 30 * 5 * 2);
+    // Rock right next to the core stays untouched while core cells are in reach.
+    expect(w.getMat(58, 64)).toBe(Mat.Stone);
+    expect(w.getHp(58, 64)).toBe(w.getHp(40, 40));
+  });
+});

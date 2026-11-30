@@ -169,3 +169,13 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 - New upgrade **Waffenverbund** (`multiWeapon`, 25000 MP, needs Pulse Cannon): manual - laser, pulse, drill fire together while firing, click also deploys swarm / places fracture charge regardless of selected weapon; autopilot - uses pulse, drill, swarm, fracture and emitters without the single Auto upgrades.
 - e2e: Waffenverbund (autopilot swarm+emitter, manual pulse with/without upgrade). Layer test band bound relaxed (grid starts at global top).
 - Autopilot minutes Echo 0-5 (probe, ideal buying; the probe places emitters by itself): 20.6 / 32.5 / 39.3 / 49.5 / 52.8 / 71.3. Gap core mult inside arc 3 -> 2.6 to keep Echo 4 above Echo 3.
+
+## Autopilot respects core mechanics + Nano vs cores
+- Nano swarm: core cells take x6 damage (applied in chunks so the shield's integer division wastes little), nanos prefer Core Material in reach and spread over neighbouring cells (hash jitter). Before: ~65 HP/s per cell on 20000 HP cells = ineffective.
+- Autopilot near a core (< shell+40) no longer dives into it: it keeps a stand-off distance, aims at one core cell (`pickCoreCell`), and parks Auto-Schwarm on the core.
+  - Gap core: rides the ring around the core to the weak arc, only where the way is open (no ring tunnel through armour).
+  - Heat core: stops continuous fire (and recalls the swarm) above 85 % heat until < 40 %, so it never vents.
+  - Pulse / phases / gap: burst weapons (Auto-Fracture) wait for the open window; laser and pulse keep firing (holding them would lower total damage).
+- Gold-world cores get x2.8 shield (`biomeShield`) because the chased weak arc made Echo 4 too short.
+- Autopilot minutes Echo 0-5 (seed 1337, ideal buying): 22.3 / 34.8 / 41.6 / 55.8 / 62.4 / 75.6 (monotonic).
+- Tests: unit 133 passed (+1 skipped), e2e 32 passed (Chrome/SwiftShader). New: nano vs core unit test, gap-core e2e (distance + weak-arc share), last-cell e2e now checks stand-off + aim cell.

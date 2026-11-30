@@ -674,11 +674,59 @@ test('autopilot flies at the last cell of a hollowed-out core', async ({ page })
   });
   expect(info.remaining).toBe(1);
   expect(info.dist).toBeGreaterThan(18);
-  // The autopilot must fly towards the remaining cell (the old one stood still inside the hollow core).
+  // The autopilot must go for the remaining cell (the old one stood still inside the hollow core):
+  // it takes up a stand-off position within laser reach and aims at exactly that cell.
   await page.waitForFunction(() => {
     const g = window.__game! as any;
     const k = (window as any).__keep;
-    return Math.hypot(k.x + 0.5 - g.drone.x, k.y + 0.5 - g.drone.y) < 8;
+    const near = Math.hypot(k.x + 0.5 - g.drone.x, k.y + 0.5 - g.drone.y) < 32;
+    return near && g.apFight && g.apAim.found && Math.floor(g.apAim.x) === k.x && Math.floor(g.apAim.y) === k.y;
   }, null, { timeout: 30000 });
+  expect(errors).toEqual([]);
+});
+
+test('autopilot respects core mechanics: keeps its distance and rides to the weak arc of a gap core', async ({ page }) => {
+  const errors = collectErrors(page);
+  // Echo 4 = Goldwelt (rotating gap).
+  await start(page, URL + '?seed=1337&echo=4');
+  await page.evaluate(() => {
+    const g = window.__game! as any;
+    const w = g.world;
+    const s = g.cores[0].site;
+    // Open arena around the core (rock and armour gone, core cells kept) so the test measures behaviour, not digging.
+    const R = s.shell + 12;
+    for (let y = s.y - R; y <= s.y + R; y++)
+      for (let x = s.x - R; x <= s.x + R; x++)
+        if (Math.hypot(x - s.x, y - s.y) <= R && w.getMat(x, y) !== 6) w.setMat(x, y, 0);
+    g.drone.x = s.x + 0.5;
+    g.drone.y = s.y - s.shell - 9;
+    g.progression.levels.autoTarget = 1;
+    g.progression.levels.laserDamage = 4;
+    g.applyUpgrades();
+    g.autoMode = true;
+    g.apReady = false;
+    (window as any).__minDist = 1e9;
+    (window as any).__shots = { weak: 0, strong: 0 };
+  });
+  for (let i = 0; i < 12; i++) {
+    await page.evaluate(() => {
+      const g = window.__game! as any;
+      const s = g.cores[0].site;
+      for (let k = 0; k < 120; k++) {
+        g.tick(1 / 60);
+        (window as any).__minDist = Math.min((window as any).__minDist, Math.hypot(g.drone.x - s.x, g.drone.y - s.y));
+        if (g.laserOn && g.beam.hit && g.world.getMat(Math.floor(g.beam.endX), Math.floor(g.beam.endY)) === 6) {
+          const m = g.behavior.multAt(0, Math.floor(g.beam.endX), Math.floor(g.beam.endY));
+          (window as any).__shots[m > 1 ? 'weak' : 'strong']++;
+        }
+      }
+    });
+  }
+  const r = await page.evaluate(() => ({ min: (window as any).__minDist, shots: (window as any).__shots, rem: (window as any).__game.cores[0].remaining, total: (window as any).__game.cores[0].total }));
+  const shots = r.shots.weak + r.shots.strong;
+  expect(shots).toBeGreaterThan(60);
+  // Never flies into the core; the weak arc covers ~19 % of the circle, a rig that chases it lands far more of its shots there.
+  expect(r.min).toBeGreaterThan(8);
+  expect(r.shots.weak / shots).toBeGreaterThan(0.45);
   expect(errors).toEqual([]);
 });

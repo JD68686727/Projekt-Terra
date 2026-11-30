@@ -443,7 +443,17 @@ export class Game {
       if (this.nano.active) for (let i = 0; i < Math.floor(this.nano.stats.count); i++) busy += this.nano.cutting[i];
       this.nanoIdle = this.nano.active && busy === 0 ? this.nanoIdle + 0.5 : 0;
       const far = this.nano.active && Math.hypot(this.nano.anchorX - this.drone.x, this.nano.anchorY - this.drone.y) > 100;
-      if (!this.nano.active || this.nanoIdle >= 1.5 || far) {
+      const fightCore = this.apFight ? this.nearestCore() : null;
+      if (fightCore && !this.apLaserHold) {
+        // At a core: park the swarm on it (nanos prefer Core Material in reach).
+        const s = fightCore.core.site;
+        if (!this.nano.active || Math.hypot(this.nano.anchorX - s.x, this.nano.anchorY - s.y) > 6) {
+          this.nano.deploy(s.x + 0.5, s.y + 0.5);
+          this.nanoIdle = 0;
+        }
+      } else if (this.apFight) {
+        // Core is shielded right now: do not feed it.
+      } else if (!this.nano.active || this.nanoIdle >= 1.5 || far) {
         // Candidate spots one layer below / beside the rig (the drone itself works the layer above).
         let best = 0;
         let bx = 0;
@@ -466,7 +476,7 @@ export class Game {
       }
     }
 
-    if ((p.level('autoFracture') > 0 || all) && p.fractureUnlocked() && this.fracture.ready && this.laserOn && this.beam.hit) {
+    if ((p.level('autoFracture') > 0 || all) && p.fractureUnlocked() && this.fracture.ready && this.laserOn && !this.apHold && this.beam.hit) {
       const bx = Math.floor(this.beam.endX);
       const by = Math.floor(this.beam.endY);
       const a = this.solidAround(bx, by, 5);
@@ -601,6 +611,9 @@ export class Game {
     // Autopilot only steers while the player is not touching the movement controls.
     this.apActive = false;
     this.apBlocked = false;
+    this.apFight = false;
+    this.apHold = false;
+    this.apLaserHold = false;
     this.pathTarget.found = false;
     if (this.autoMode && Math.abs(ax) < 0.01 && Math.abs(ay) < 0.01) {
       this.autopilotStep();
@@ -649,6 +662,10 @@ export class Game {
         tx = this.pathTarget.x;
         ty = this.pathTarget.y;
         this.laserOn = true;
+      } else if (this.autoMode && this.apFight && this.apAim.found) {
+        tx = this.apAim.x;
+        ty = this.apAim.y;
+        this.laserOn = !this.apLaserHold;
       } else {
         const lost = t.found && this.world.getMat(Math.floor(t.x), Math.floor(t.y)) === Mat.Air;
         if (lost || ++this.autoScan >= (this.apSweep && this.autoMode ? 3 : 8)) {
@@ -734,32 +751,161 @@ export class Game {
    * it dives straight in. Where terrain blocks the rig it holds position and the laser
    * cuts the blocking cell. Bounded work: one 3x3 probe per tick.
    */
-  private readonly coreCell = { x: 0, y: 0, found: false };
-  private coreCellTick = -999;
   private apTick = 0;
+  /** Core fight state of the autopilot (set each tick by autopilotStep). */
+  private apFight = false;
+  /** Core is in a closed (low-damage) window: burst weapons (pulse, fracture) wait for the next open one. */
+  private apHold = false;
+  /** Heat core only: stop continuous fire entirely so it cannot vent. */
+  private apLaserHold = false;
+  private apCool = false;
+  private readonly apAim: TargetResult = { x: 0, y: 0, found: false };
+  private apAimTick = -999;
+  private readonly ray = { x: 0, y: 0, mat: Mat.Air as Mat };
 
-  /** Nearest remaining Core Material cell of a core (rescanned every 20 ticks; bounded by the core size). */
-  private nearestCoreCell(core: CoreState): { x: number; y: number } | null {
+  /** Picks the core cell to attack (rescanned a few times per second; bounded by the core size). */
+  private pickCoreCell(core: CoreState, idx: number): void {
+    const out = this.apAim;
     const w = this.world;
-    const cc = this.coreCell;
-    if (cc.found && this.apTick - this.coreCellTick < 20 && w.getMat(cc.x, cc.y) === Mat.CoreMaterial) return cc;
-    this.coreCellTick = this.apTick;
-    cc.found = false;
-    const R = core.site.radius + 1;
+    const dyn = this.behavior.dyn[idx];
+    const gap = dyn.mode === 'gap';
+    if (out.found && this.apTick - this.apAimTick < (gap ? 6 : 15) && w.getMat(Math.floor(out.x), Math.floor(out.y)) === Mat.CoreMaterial) return;
+    this.apAimTick = this.apTick;
+    out.found = false;
+    const s = core.site;
+    const d = this.drone;
+    const R = s.radius + 1;
+    // Gap core: aim slightly ahead of the rotating weak arc, angle dominates the choice.
+    const want = dyn.gapAngle + 0.25;
     let best = Infinity;
-    for (let y = core.site.y - R; y <= core.site.y + R; y++) {
-      for (let x = core.site.x - R; x <= core.site.x + R; x++) {
+    for (let y = s.y - R; y <= s.y + R; y++) {
+      for (let x = s.x - R; x <= s.x + R; x++) {
         if (w.getMat(x, y) !== Mat.CoreMaterial) continue;
-        const dd = (x + 0.5 - this.drone.x) ** 2 + (y + 0.5 - this.drone.y) ** 2;
-        if (dd < best) {
-          best = dd;
-          cc.x = x;
-          cc.y = y;
-          cc.found = true;
+        let score = (x + 0.5 - d.x) ** 2 + (y + 0.5 - d.y) ** 2;
+        if (gap) {
+          const diff = x === s.x && y === s.y ? Math.PI : Math.atan2(Math.sin(Math.atan2(y - s.y, x - s.x) - want), Math.cos(Math.atan2(y - s.y, x - s.x) - want));
+          score = Math.abs(diff) * 400 + score * 0.02;
+        }
+        if (score < best) {
+          best = score;
+          out.x = x + 0.5;
+          out.y = y + 0.5;
+          out.found = true;
         }
       }
     }
-    return cc.found ? cc : null;
+  }
+
+  /** First non-air cell on the segment from (x0,y0) towards (x1,y1); result in `this.ray`. */
+  private rayFirstSolid(x0: number, y0: number, x1: number, y1: number): boolean {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    const n = Math.min(160, Math.ceil(len * 2));
+    for (let i = 1; i <= n; i++) {
+      const x = Math.floor(x0 + (dx * i) / n);
+      const y = Math.floor(y0 + (dy * i) / n);
+      const m = this.world.getMat(x, y);
+      if (m !== Mat.Air) {
+        this.ray.x = x;
+        this.ray.y = y;
+        this.ray.mat = m;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Should the autopilot stop firing at this core cell right now (mechanic-aware)? */
+  private coreHold(idx: number, hx: number, hy: number): boolean {
+    const dyn = this.behavior.dyn[idx];
+    switch (dyn.mode) {
+      case 'pulse':
+        return dyn.mult < 1;
+      case 'heat':
+        if (dyn.heat > 0.85) this.apCool = true;
+        else if (dyn.heat < 0.4) this.apCool = false;
+        return dyn.lock > 0 || this.apCool;
+      case 'phases':
+        return dyn.lock > 0;
+      case 'gap':
+        return this.behavior.multAt(idx, hx, hy) < 1;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Autopilot core fight: keep a stand-off distance (never fly into the core), chase the
+   * weak side of a gap core, and only fire while the core is actually vulnerable.
+   * Returns false when no core cell is available (caller falls back to flying at the core).
+   */
+  private coreFight(c: { core: CoreState }): boolean {
+    const idx = this.cores.indexOf(c.core);
+    const dyn = this.behavior.dyn[idx];
+    this.pickCoreCell(c.core, idx);
+    const aim = this.apAim;
+    if (!aim.found) return false;
+    const d = this.drone;
+    this.apFight = true;
+    const stand = Math.min(30, Math.max(14, this.laser.stats.range * 0.5));
+    const cs = c.core.site;
+    const ring = cs.shell + 6;
+    const fromCenter = Math.hypot(d.x - cs.x, d.y - cs.y);
+    let ux: number;
+    let uy: number;
+    let ox = aim.x;
+    let oy = aim.y;
+    let dist0 = stand;
+    if (dyn.mode === 'gap' && fromCenter < ring + 3) {
+      // Inside the ring: ride around the core to the side where the weak arc currently is.
+      ux = Math.cos(dyn.gapAngle + 0.25);
+      uy = Math.sin(dyn.gapAngle + 0.25);
+      ox = cs.x + 0.5;
+      oy = cs.y + 0.5;
+      dist0 = ring;
+    } else {
+      ux = d.x - aim.x;
+      uy = d.y - aim.y;
+      const l = Math.hypot(ux, uy) || 1;
+      ux /= l;
+      uy /= l;
+      if (dyn.mode === 'gap') {
+        ox = cs.x + 0.5;
+        oy = cs.y + 0.5;
+        ux = d.x - ox;
+        uy = d.y - oy;
+        const l2 = Math.hypot(ux, uy) || 1;
+        ux /= l2;
+        uy /= l2;
+        dist0 = ring;
+      }
+    }
+    const w = this.world;
+    const px = Math.min(w.width - 3, Math.max(3, ox + ux * dist0));
+    const py = Math.min(w.height - 3, Math.max(3, oy + uy * dist0));
+    const dx = px - d.x;
+    const dy = py - d.y;
+    const dist = Math.hypot(dx, dy);
+    // Chasing the weak arc is only worth it where the way is open (digging a ring tunnel through the
+    // armour would cost more than the 2.6x gains): otherwise hold position and keep cutting the core.
+    const ringMove = dyn.mode === 'gap' && fromCenter < ring + 3;
+    const wayOpen = !ringMove || !this.rayFirstSolid(d.x, d.y, px, py);
+    // Closed window (burst weapons wait) only when the beam's first solid cell is core material;
+    // otherwise the beam is just cutting rock in the way.
+    if (this.rayFirstSolid(d.x, d.y, aim.x, aim.y) && this.ray.mat === Mat.CoreMaterial) {
+      this.apHold = this.coreHold(idx, this.ray.x, this.ray.y);
+      this.apLaserHold = this.apHold && dyn.mode === 'heat';
+    }
+    if (this.apLaserHold && this.nano.active) this.nano.recall();
+    if (dist < 1.5 || !wayOpen) {
+      this.apActive = true;
+      this.apGx = 0;
+      this.apGy = 0;
+      return true;
+    }
+    this.steerAp(dx / dist, dy / dist, 1);
+    return true;
   }
 
   /** True if no solid cell lies in rows [y0, y0+h) across columns lo..hi (sampled every 2nd column). */
@@ -804,19 +950,14 @@ export class Game {
     if (!c) return;
     const d = this.drone;
     const w = this.world;
-    // Close to a core: steer at its nearest remaining cell (not the centre, which is
-    // already air once the core is hollowed out — the last cells sit at the rim).
-    let tx = c.dx;
-    let ty = c.dy;
-    let tdist = c.dist;
-    if (c.dist < c.core.site.shell + 25) {
-      const cell = this.nearestCoreCell(c.core);
-      if (cell) {
-        tx = cell.x + 0.5 - d.x;
-        ty = cell.y + 0.5 - d.y;
-        tdist = Math.hypot(tx, ty);
-      }
-    }
+    this.apFight = false;
+    this.apHold = false;
+    this.apLaserHold = false;
+    // Close to a core: fight it with its mechanic in mind (stand-off, weak side, fire windows).
+    if (c.dist < c.core.site.shell + 40 && this.coreFight(c)) return;
+    const tx = c.dx;
+    const ty = c.dy;
+    const tdist = c.dist;
     if (tdist < 2) return;
     const BAND_H = 7;
     const HALF_SPAN = 90;
@@ -863,6 +1004,13 @@ export class Game {
       // Slow down while the laser is chewing (less so with a stronger laser), so the band is really cleared.
       if (this.laserOn) speed = Math.min(1, 0.35 + 0.05 * this.progression.level('laserDamage'));
     }
+    this.steerAp(gx, gy, speed);
+  }
+
+  /** Steers the rig along (gx,gy); if terrain blocks, marks the blocking cell for the laser. */
+  private steerAp(gx: number, gy: number, speed: number): void {
+    const d = this.drone;
+    const w = this.world;
     this.apActive = true;
     this.apGx = gx;
     this.apGy = gy;
