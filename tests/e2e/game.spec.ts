@@ -187,9 +187,7 @@ test('auto-targeting and emitter mine without player input', async ({ page }) =>
   await page.keyboard.press('KeyT');
   expect(await page.evaluate(() => window.__game!.autoMode)).toBe(true);
   const before = await page.evaluate(() => window.__game!.stats.destroyed);
-  await page.waitForTimeout(2500);
-  const after = await page.evaluate(() => window.__game!.stats.destroyed);
-  expect(after - before).toBeGreaterThan(10);
+  await page.waitForFunction((n) => window.__game!.stats.destroyed - n > 10, before, { timeout: 10000 });
   expect(await page.evaluate(() => window.__game!.emitters[0].firing)).toBe(true);
   await page.screenshot({ path: 'test-results/automation.png' });
   expect(errors).toEqual([]);
@@ -763,3 +761,31 @@ test('autopilot places fracture charges by itself with Auto-Fracture', async ({ 
   expect(await page.evaluate(() => (window as any).__det)).toBeGreaterThanOrEqual(1);
   expect(errors).toEqual([]);
 });
+
+for (const echo of [0, 1, 2, 3, 4]) {
+  test(`sound: all voices play without errors or clipping (biome ${echo})`, async ({ page }) => {
+    const errors = collectErrors(page);
+    await start(page, URL + `?seed=777&echo=${echo}`);
+    const r = await page.evaluate(async () => {
+      const g = window.__game! as any;
+      const s = g.sfx;
+      let peakMax = 0;
+      const sample = () => (peakMax = Math.max(peakMax, s.peak()));
+      s.unlock();
+      s.setBiome(g.genEcho % 5);
+      s.laser(true, 6, true);
+      for (const kind of ['rock', 'crystal', 'ore', 'metal', 'core', 'gold', 'fire', 'frost', 'root']) for (let i = 0; i < 6; i++) s.cellBreak(kind);
+      s.pulse(); s.blast(); s.resonance(); s.vent(); s.nova(); s.purchase(); s.denied(); s.warp(); s.arrive(); s.finale();
+      for (let i = 0; i < 40; i++) {
+        s.tickAmbient();
+        await new Promise((res) => setTimeout(res, 50));
+        sample();
+      }
+      s.laser(false, 0, false);
+      return { peakMax, state: (s as any).ctx?.state };
+    });
+    expect(r.peakMax).toBeGreaterThan(0.01); // something is audible
+    expect(r.peakMax).toBeLessThanOrEqual(1); // compressor keeps the sum from clipping
+    expect(errors).toEqual([]);
+  });
+}

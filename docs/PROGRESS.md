@@ -192,3 +192,7 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 - Real bug found by the new e2e test: Auto-Fracture almost never fired (the beam end can lie on the edge of the first solid cell, so `fracture.place` found nothing). The charge is now aimed 2 cells past the beam end.
 - Autopilot minutes Echo 0-5 (seed 1337): 42.3 / 48.7 / 52.8 / 55.6 / 62.9 / 70.8 (monotonic).
 - Tests: unit 133 passed (+1 skipped), e2e 33 passed (new: Auto-Fracture places charges by itself).
+
+## Sound overhaul
+- `Sfx` rewritten (still pure WebAudio): compressor + generated-impulse reverb send; layered detuned laser with filter wobble and hit crackle; material-specific break sounds (`BreakKind`: rock thud, pentatonic crystal/gold chimes, ore crackle, metal clank, core boom, fire, frost, root); new `vent`/`nova` core sounds; per-biome ambient bed (`setBiome`, drone + wind, jungle chirps, ice/gold bells via `tickAmbient`); `dispose()` closes the context when a world ends.
+- Verified only technically (not by ear): e2e plays every voice in all 5 biomes without errors and keeps the master peak <= 1. Levels measured in Chrome: ambient bed far below effects. Taste needs a listening pass by the user.

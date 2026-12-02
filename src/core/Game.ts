@@ -21,7 +21,7 @@ import { DrillLauncher } from '../weapons/DrillMissile';
 import { NanoSwarm } from '../weapons/NanoSwarm';
 import { FractureCharge } from '../weapons/FractureCharge';
 import { Progression, RF_PER_RESONANCE } from '../progression/Progression';
-import { Sfx } from '../audio/Sfx';
+import { Sfx, type BreakKind } from '../audio/Sfx';
 import { Reactions } from '../world/Reactions';
 import { Emitter } from '../automation/Emitter';
 import { findTarget, TargetResult } from '../automation/targeting';
@@ -82,6 +82,9 @@ export interface GameStats {
   destroyed: number;
   destroyedByMat: number[];
 }
+
+/** Sound class per material (index = Mat id). */
+const BREAK_KIND: readonly BreakKind[] = ['rock', 'rock', 'rock', 'crystal', 'ore', 'metal', 'core', 'fire', 'gold', 'root', 'frost'];
 
 export type WeaponId = 'laser' | 'pulse' | 'drill' | 'nano' | 'fracture';
 
@@ -205,6 +208,7 @@ export class Game {
     const sites = this.cores.map((c) => c.site);
     this.world.coreShield = coreShieldLookup(sites);
     this.behavior = new CoreBehavior(sites, coreModeFor(this.genEcho), this.world);
+    this.sfx.setBiome(this.genEcho % 5);
     this.world.coreShield = (x, y) => {
       const i = this.behavior.coreAt(x, y);
       return i < 0 ? 1 : sites[i].shield / this.behavior.multAt(i, x, y);
@@ -389,7 +393,8 @@ export class Game {
           const v = 30 + (k % 3) * 18;
           this.particles.emit(c.x, c.y, Math.cos(a) * v, Math.sin(a) * v, ice ? (k % 2 ? 0xbff6ff : 0xffffff) : k % 2 ? 0xff7a1a : 0xffd24a, 0.9, 1, 4, true);
         }
-        this.sfx.pulse();
+        if (ice) this.sfx.nova();
+        else this.sfx.vent();
       },
       regrown: (i) => {
         this.cores[i].remaining++;
@@ -559,6 +564,7 @@ export class Game {
     this.drawWaves();
     this.drawEmitters();
     this.sfx.laser(this.laserOn && !this.paused, this.progression.level('laserDamage'), this.beam.hit);
+    this.sfx.tickAmbient();
 
     const r0 = performance.now();
     this.app.render();
@@ -1091,7 +1097,7 @@ export class Game {
     this.reactions.onDestroyed(x, y, m);
     if (m === Mat.CoreMaterial) this.onCoreCellDestroyed(x, y);
     this.destroyedThisTick++;
-    this.sfx.cellBreak(def.value >= 8);
+    this.sfx.cellBreak(BREAK_KIND[m] ?? 'rock');
     // Fewer particles per cell during mass destruction keeps the pool readable.
     const n = this.destroyedThisTick > 40 ? (Math.random() < 0.3 ? 1 : 0) : def.emissive ? 3 : 2;
     for (let i = 0; i < n; i++) {
@@ -1407,6 +1413,7 @@ export class Game {
   destroy(): void {
     this.stop();
     this.sfx.laser(false, 0, false);
+    this.sfx.dispose();
     this.input.destroy();
     this.app.stage.removeChild(this.scene);
     this.terrain.destroy();
