@@ -480,7 +480,13 @@ export class Game {
       const bx = Math.floor(this.beam.endX);
       const by = Math.floor(this.beam.endY);
       const a = this.solidAround(bx, by, 5);
-      if (a.resonant >= 4 && a.solid >= 50 && this.fracture.place(this.drone.x, this.drone.y, this.beam.endX, this.beam.endY)) this.sfx.purchase();
+      if (a.resonant >= 4 && a.solid >= 50) {
+        // The beam end can sit on the edge of the first solid cell: aim a little past it so the charge finds it.
+        const ex = this.beam.endX - this.drone.x;
+        const ey = this.beam.endY - this.drone.y;
+        const el = Math.hypot(ex, ey) || 1;
+        if (this.fracture.place(this.drone.x, this.drone.y, this.beam.endX + (ex / el) * 2, this.beam.endY + (ey / el) * 2)) this.sfx.purchase();
+      }
     }
 
     // Emitters go where there is material below/around the rig (the rig itself sits in a cleared layer).
@@ -911,6 +917,7 @@ export class Game {
     return true;
   }
 
+  private apWasFight = false;
   private apBandK = -1;
   private apBandTime = 0;
   private apNextTick = -999;
@@ -973,7 +980,16 @@ export class Game {
     this.apHold = false;
     this.apLaserHold = false;
     // Close to a core: fight it with its mechanic in mind (stand-off, weak side, fire windows).
-    if (c.dist < c.core.site.shell + 40 && this.coreFight(c)) return;
+    if (c.dist < c.core.site.shell + 40 && this.coreFight(c)) {
+      this.apWasFight = true;
+      return;
+    }
+    if (this.apWasFight) {
+      // Fight over (core down): the layers around it were left unfinished, so rescan from the top.
+      this.apWasFight = false;
+      this.apK = 0;
+      this.apBandK = -1;
+    }
     const tx = c.dx;
     const ty = c.dy;
     const tdist = c.dist;

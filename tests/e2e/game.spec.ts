@@ -729,3 +729,37 @@ test('autopilot respects core mechanics: keeps its distance and rides to the wea
   expect(r.shots.weak / shots).toBeGreaterThan(0.45);
   expect(errors).toEqual([]);
 });
+
+test('autopilot places fracture charges by itself with Auto-Fracture', async ({ page }) => {
+  const errors = collectErrors(page);
+  await start(page, URL + '?seed=777');
+  await page.evaluate(() => {
+    const g = window.__game! as any;
+    const l = g.progression.levels;
+    l.autoTarget = 1;
+    l.fractureUnlock = 1;
+    l.autoFracture = 1;
+    l.laserDamage = 8;
+    g.applyUpgrades();
+    // Resonance Crystals are sparse: seed some veins so the trigger condition (>= 4 crystals near the beam) can occur.
+    const w = g.world;
+    for (let y = 0; y < w.height / 2; y++)
+      for (let x = 0; x < w.width; x++) if (w.getMat(x, y) === 1 && (x * 7 + y * 3) % 6 === 0) w.setMat(x, y, 3);
+    g.autoMode = true;
+    (window as any).__det = 0;
+    const prev = g.fracture.onDetonate;
+    g.fracture.onDetonate = (x: number, y: number) => {
+      (window as any).__det++;
+      prev?.(x, y);
+    };
+  });
+  // Step the simulation directly (real time is slow under software rendering).
+  for (let i = 0; i < 6 && !(await page.evaluate(() => (window as any).__det >= 1)); i++) {
+    await page.evaluate(() => {
+      const g = window.__game! as any;
+      for (let k = 0; k < 600; k++) g.tick(1 / 60);
+    });
+  }
+  expect(await page.evaluate(() => (window as any).__det)).toBeGreaterThanOrEqual(1);
+  expect(errors).toEqual([]);
+});

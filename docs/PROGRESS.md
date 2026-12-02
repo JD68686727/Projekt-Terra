@@ -186,3 +186,9 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 - Gap-core fight: rig orbits along the ring (max ~30 deg ahead) instead of cutting across the core.
 - Consequence: Autopilot time per world roughly doubled. Minutes Echo 0-5 (seed 1337, ideal buying): 40.8 / 47.6 / 53.2 / 61.3 / 62.8 / 67.7 (monotonic). Gold-world shield factor retuned to x2.1.
 - Tests: unit 133 passed (+1 skipped), e2e 32 passed. Fracture e2e assertion now waits (was flaky); layer test waits 12 s (first band can be a distant peak).
+
+## Autopilot: rescan after core fights, Auto-Fracture fix
+- Leftovers in the top bands were caused by the core fight interrupting the sweep (core near the surface); after a fight the Autopilot now rescans from the top (`apWasFight`). Measured after 400 s: all 15 bands at 2-5 % leftover (before: 12 % / 21 % in bands 0/1).
+- Real bug found by the new e2e test: Auto-Fracture almost never fired (the beam end can lie on the edge of the first solid cell, so `fracture.place` found nothing). The charge is now aimed 2 cells past the beam end.
+- Autopilot minutes Echo 0-5 (seed 1337): 42.3 / 48.7 / 52.8 / 55.6 / 62.9 / 70.8 (monotonic).
+- Tests: unit 133 passed (+1 skipped), e2e 33 passed (new: Auto-Fracture places charges by itself).
