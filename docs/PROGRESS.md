@@ -179,3 +179,10 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 - Gold-world cores get x2.8 shield (`biomeShield`) because the chased weak arc made Echo 4 too short.
 - Autopilot minutes Echo 0-5 (seed 1337, ideal buying): 22.3 / 34.8 / 41.6 / 55.8 / 62.4 / 75.6 (monotonic).
 - Tests: unit 133 passed (+1 skipped), e2e 32 passed (Chrome/SwiftShader). New: nano vs core unit test, gap-core e2e (distance + weak-arc share), last-cell e2e now checks stand-off + aim cell.
+
+## Autopilot: clean layers over the full width
+- Screen recording showed the Autopilot digging a shaft and leaving large rock islands in "cleared" bands. Cause: ±90 sweep window drifting towards the core, bands counted as done after one pass.
+- Now: sweep over the whole width; the rig always heads for the nearest leftover in the current band (`bandNearestX`), a band is done when < 5 % of its cells are left (`bandSolid`) or after a 45 s budget (unreachable leftovers). No drift towards the core until the core fight starts (< shell+40).
+- Gap-core fight: rig orbits along the ring (max ~30 deg ahead) instead of cutting across the core.
+- Consequence: Autopilot time per world roughly doubled. Minutes Echo 0-5 (seed 1337, ideal buying): 40.8 / 47.6 / 53.2 / 61.3 / 62.8 / 67.7 (monotonic). Gold-world shield factor retuned to x2.1.
+- Tests: unit 133 passed (+1 skipped), e2e 32 passed. Fracture e2e assertion now waits (was flaky); layer test waits 12 s (first band can be a distant peak).

@@ -188,7 +188,7 @@ export const SHIELD_PER_ECHO = 0.5;
 export const SHIELD_LATE_BONUS = 0.8;
 /** Gold-world cores (rotating weak arc, chased by the Autopilot) carry extra armour to keep the Echo curve monotonic. */
 export function biomeShield(echo: number): number {
-  return echo % 5 === 4 ? 2.8 : 1;
+  return echo % 5 === 4 ? 2.1 : 1;
 }
 
 export function shieldFactor(echo: number): number {

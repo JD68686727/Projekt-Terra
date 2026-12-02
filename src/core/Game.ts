@@ -737,7 +737,6 @@ export class Game {
   private apReady = false;
   private apK = 0;
   private apDir = 1;
-  private apStartX = 0;
   /** Top of the flat layer grid (highest terrain point); layers are absolute rows below it. */
   private apBase = 0;
   /** True while the autopilot sweeps a layer (laser then cuts the band systematically). */
@@ -859,8 +858,12 @@ export class Game {
     let dist0 = stand;
     if (dyn.mode === 'gap' && fromCenter < ring + 3) {
       // Inside the ring: ride around the core to the side where the weak arc currently is.
-      ux = Math.cos(dyn.gapAngle + 0.25);
-      uy = Math.sin(dyn.gapAngle + 0.25);
+      // Orbit: advance along the ring (at most ~30 degrees ahead) instead of cutting across the core.
+      const cur = Math.atan2(d.y - cs.y, d.x - cs.x);
+      const diff = Math.atan2(Math.sin(dyn.gapAngle + 0.25 - cur), Math.cos(dyn.gapAngle + 0.25 - cur));
+      const stepA = Math.max(-0.5, Math.min(0.5, diff));
+      ux = Math.cos(cur + stepA);
+      uy = Math.sin(cur + stepA);
       ox = cs.x + 0.5;
       oy = cs.y + 0.5;
       dist0 = ring;
@@ -908,12 +911,28 @@ export class Game {
     return true;
   }
 
-  /** True if no solid cell lies in rows [y0, y0+h) across columns lo..hi (sampled every 2nd column). */
-  private bandEmpty(lo: number, hi: number, y0: number, h: number): boolean {
-    for (let y = Math.floor(y0); y < y0 + h; y++) {
-      for (let x = Math.floor(lo); x <= hi; x += 2) if (this.world.getMat(x, y) !== Mat.Air) return false;
+  private apBandK = -1;
+  private apBandTime = 0;
+  private apNextTick = -999;
+
+  private bandSolid(lo: number, hi: number, y0: number, h: number): number {
+    let n = 0;
+    for (let y = Math.floor(y0); y < y0 + h; y++) for (let x = lo; x <= hi; x++) if (this.world.getMat(x, y) !== Mat.Air) n++;
+    return n;
+  }
+
+  /** Column of the solid cell nearest (horizontally) to x within rows [y0, y0+h), or -1 if the band is clean. */
+  private bandNearestX(lo: number, hi: number, y0: number, h: number, x: number): number {
+    const w = this.world;
+    const cx = Math.min(hi, Math.max(lo, Math.floor(x)));
+    const ya = Math.floor(y0);
+    for (let r = 0; cx - r >= lo || cx + r <= hi; r++) {
+      for (let y = ya; y < ya + h; y++) {
+        if (cx + r <= hi && w.getMat(cx + r, y) !== Mat.Air) return cx + r;
+        if (r > 0 && cx - r >= lo && w.getMat(cx - r, y) !== Mat.Air) return cx - r;
+      }
     }
-    return true;
+    return -1;
   }
 
   /** Nearest solid cell inside the current layer band (forward-biased): cuts the layer evenly, front to back. */
@@ -960,14 +979,14 @@ export class Game {
     const tdist = c.dist;
     if (tdist < 2) return;
     const BAND_H = 7;
-    const HALF_SPAN = 90;
+    const BAND_CRUMBS = 0.05 * BAND_H * (w.width - 8); // a band with < 5 % left counts as clean
     if (!this.apReady) {
       this.apReady = true;
-      this.apStartX = d.x;
       this.apDir = d.x < w.width / 2 ? 1 : -1;
       let top = Infinity;
       for (let x = 0; x < w.width; x += 8) top = Math.min(top, surfaceY(x, w));
       this.apBase = Math.floor(top);
+      this.apBandK = -1;
       this.apK = Math.max(0, Math.floor((d.y - this.apBase) / BAND_H));
     }
     this.apSweep = false;
@@ -978,22 +997,32 @@ export class Game {
       gx = tx / tdist;
       gy = ty / tdist;
     } else {
-      const sy = surfaceY(Math.floor(d.x), w);
-      const frac = Math.min(1, Math.max(0, (d.y - sy) / Math.max(1, c.core.site.y - sy)));
-      const cx = this.apStartX + (c.core.site.x - this.apStartX) * frac;
-      const lo = Math.max(4, cx - HALF_SPAN);
-      const hi = Math.min(w.width - 4, cx + HALF_SPAN);
-      if (this.apDir > 0 && d.x >= hi) {
-        this.apDir = -1;
-        this.apK++;
-      } else if (this.apDir < 0 && d.x <= lo) {
-        this.apDir = 1;
-        this.apK++;
+      // Whole width, layer by layer: a band only counts as done when nothing solid is left in it.
+      const lo = 4;
+      const hi = w.width - 4;
+      if (this.apBandK !== this.apK) {
+        this.apBandK = this.apK;
+        this.apBandTime = 0;
+        this.apNextTick = -999;
       }
-      // Flat layers: skip bands that are already empty across the sweep window.
-      for (let guard = 0; guard < 60 && this.bandEmpty(lo, hi, this.apBase + this.apK * BAND_H, BAND_H); guard++) this.apK++;
-      const xa = Math.min(w.width - 2, Math.max(2, d.x + this.apDir * 6));
+      this.apBandTime += 1 / 60;
+      // Head for the nearest leftover in this band (checked a few times per second); advance when clean.
+      if (this.apTick - this.apNextTick >= 12) {
+        this.apNextTick = this.apTick;
+        for (let guard = 0; guard < 60; guard++) {
+          const nx = this.bandNearestX(lo, hi, this.apBase + this.apK * BAND_H, BAND_H, d.x);
+          // Unreachable leftovers must not stall the sweep forever: each band has a time budget.
+          if (nx >= 0 && this.apBandTime <= 45 && this.bandSolid(lo, hi, this.apBase + this.apK * BAND_H, BAND_H) > BAND_CRUMBS) {
+            if (Math.abs(nx - d.x) > 2) this.apDir = nx > d.x ? 1 : -1;
+            break;
+          }
+          this.apK++;
+          this.apBandK = this.apK;
+          this.apBandTime = 0;
+        }
+      }
       const yd = this.apBase + this.apK * BAND_H + BAND_H / 2;
+      const xa = Math.min(w.width - 2, Math.max(2, d.x + this.apDir * 6));
       this.apSweep = true;
       this.apBandY = yd;
       const dx = xa - d.x;
