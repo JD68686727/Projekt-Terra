@@ -4,12 +4,12 @@ export const GAME_SUBTITLE = 'Fracture the World';
 export const GAME_VERSION = '0.9.0';
 
 /** Default world size for a new game (cells). */
-export const DEFAULT_WORLD_WIDTH = 1024;
-export const DEFAULT_WORLD_HEIGHT = 2048;
+export const DEFAULT_WORLD_WIDTH = 1536;
+export const DEFAULT_WORLD_HEIGHT = 2560;
 /** Hidden resonance cores; destroying all of them ends the game. */
 export const CORE_COUNT = 3;
-/** Each Echo digs 512 cells deeper (cap 4096); the width stays the same. */
-export const MAX_WORLD_HEIGHT = 4096;
+/** Each Echo digs 512 cells deeper (cap 5120); the width stays the same. */
+export const MAX_WORLD_HEIGHT = 5120;
 export function worldHeightFor(prestige: number): number {
   return Math.min(MAX_WORLD_HEIGHT, DEFAULT_WORLD_HEIGHT + 512 * Math.max(0, Math.floor(prestige)));
 }

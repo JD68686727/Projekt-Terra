@@ -23,6 +23,7 @@ import { FractureCharge } from '../weapons/FractureCharge';
 import { Progression, RF_PER_RESONANCE } from '../progression/Progression';
 import { Sfx, type BreakKind } from '../audio/Sfx';
 import { Reactions } from '../world/Reactions';
+import { OfflineResult, clearOffline, offlineBudget } from '../world/offline';
 import { Emitter } from '../automation/Emitter';
 import { findTarget, TargetResult } from '../automation/targeting';
 import { FixedLoop } from './FixedLoop';
@@ -128,6 +129,10 @@ export class Game {
   readonly cores: CoreState[] = [];
   /** Seconds of unpaused play. */
   playTime = 0;
+  /** Smoothed MP/s earned while playing; drives offline progress. */
+  income = 0;
+  private incomeT = 0;
+  private incomeMp = 0;
   victorySeen = false;
   /** Version stamp of the terrain generator used for this world. */
   get generatorVersion(): number {
@@ -605,6 +610,7 @@ export class Game {
     this.updateCores(h);
     this.time += h;
     this.playTime += h;
+    this.trackIncome(h);
     let ax = this.input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
     let ay = this.input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
     ax = Math.max(-1, Math.min(1, ax + this.input.stick.x));
@@ -1222,6 +1228,38 @@ export class Game {
     return best;
   }
 
+  /** Samples the MP income over 5 s windows (idle windows are ignored). */
+  private trackIncome(h: number): void {
+    this.incomeT += h;
+    if (this.incomeT < 5) return;
+    const gained = this.progression.totalMp - this.incomeMp;
+    if (gained > 0) {
+      const r = gained / this.incomeT;
+      this.income = this.income > 0 ? this.income * 0.8 + r * 0.2 : r;
+    }
+    this.incomeT = 0;
+    this.incomeMp = this.progression.totalMp;
+  }
+
+  /**
+   * Credits progress for time spent away: clears terrain top-down at a reduced rate.
+   * Cores and their surroundings are never touched. Returns null when nothing was earned.
+   */
+  applyOffline(now: number, savedAt: number): OfflineResult | null {
+    if (this.cores.every((c) => c.remaining === 0)) return null;
+    const { seconds, budget } = offlineBudget(now - savedAt, this.income);
+    if (budget <= 0) return null;
+    const mult = this.progression.mpMultiplier();
+    const r = clearOffline(this.world, this.cores.map((c) => c.site), budget, mult);
+    r.seconds = seconds;
+    if (r.cells === 0) return null;
+    this.progression.earn(r.mp);
+    this.stats.destroyed += r.cells;
+    for (let i = 0; i < r.byMat.length; i++) this.stats.destroyedByMat[i] += r.byMat[i];
+    r.mp *= mult;
+    return r;
+  }
+
   /** Snapshot of all persistent state. */
   toSave(): SaveData {
     const p = this.progression;
@@ -1233,6 +1271,7 @@ export class Game {
       height: this.world.height,
       progression: { mp: p.mp, totalMp: p.totalMp, rf: p.rf, totalRf: p.totalRf, levels: { ...p.levels }, echo: p.echo },
       stats: { destroyed: this.stats.destroyed, playTime: this.playTime },
+      income: this.income,
       drone: { x: this.drone.x, y: this.drone.y },
       emitters: this.emitters.map((e) => ({ x: e.x, y: e.y })),
       victorySeen: this.victorySeen,
@@ -1260,6 +1299,8 @@ export class Game {
     }
     this.stats.destroyed = d.stats.destroyed;
     this.playTime = d.stats.playTime;
+    this.income = d.income ?? (d.stats.playTime > 60 ? (d.progression.totalMp / d.stats.playTime) * 0.5 : 0);
+    this.incomeMp = p.totalMp;
     this.victorySeen = d.victorySeen;
     p.prestige = d.prestige;
     d.vaults.forEach((f, i) => {

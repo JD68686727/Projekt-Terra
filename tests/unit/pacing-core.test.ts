@@ -10,7 +10,7 @@ describe('MVP time to victory', () => {
   }, 300_000);
 });
 
-describe('full game time to victory (1024×2048, 3 cores)', () => {
+describe('full game time to victory (1024×2048, 3 cores; fixed size)', () => {
   it('all three cores in 35-60 minutes, each later core ≥ 8 minutes after the previous', () => {
     const res = run(1337, 75 * 60, 1024, 2048, 3);
     console.log('full probe', JSON.stringify(res));

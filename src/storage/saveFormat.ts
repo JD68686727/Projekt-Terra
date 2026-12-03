@@ -24,6 +24,8 @@ export interface SaveData {
   height: number;
   progression: { mp: number; totalMp: number; rf: number; totalRf: number; levels: Record<string, number>; /** Echo fragments (absent in older saves). */ echo?: number };
   stats: { destroyed: number; playTime: number };
+  /** Smoothed MP/s while playing (absent in older saves); basis of offline progress. */
+  income?: number;
   drone: { x: number; y: number };
   emitters: { x: number; y: number }[];
   victorySeen: boolean;
@@ -149,6 +151,7 @@ export function validateSave(data: unknown): data is SaveData {
   for (const v of Object.values(p.levels)) if (!nonNegInt(v)) return false;
   const st = data.stats;
   if (!isObj(st) || !fin(st.destroyed) || !fin(st.playTime)) return false;
+  if (data.income !== undefined && (!fin(data.income) || (data.income as number) < 0)) return false;
   const dr = data.drone;
   if (!isObj(dr) || !fin(dr.x) || !fin(dr.y)) return false;
   if (!Array.isArray(data.emitters)) return false;

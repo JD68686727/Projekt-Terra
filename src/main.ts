@@ -166,6 +166,12 @@ async function boot(): Promise<void> {
       }
       try {
         g.applySave(data);
+        const off = g.applyOffline(Date.now(), data.savedAt);
+        if (off) {
+          const min = Math.round(off.seconds / 60);
+          const away = min >= 60 ? `${Math.floor(min / 60)} Std ${min % 60} Min` : `${min} Min`;
+          ui.toast(`Willkommen zurück! Während deiner Abwesenheit (${away}) wurden ${off.cells.toLocaleString('de-DE')} Zellen abgebaut: +${Math.round(off.mp).toLocaleString('de-DE')} MP. Die Kerne bleiben unberührt.`, false, 10000);
+        }
       } catch (e) {
         console.error(e);
         ui.toast('Spielstand konnte nicht angewendet werden.', true, 6000);

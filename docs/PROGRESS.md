@@ -196,3 +196,10 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 ## Sound overhaul
 - `Sfx` rewritten (still pure WebAudio): compressor + generated-impulse reverb send; layered detuned laser with filter wobble and hit crackle; material-specific break sounds (`BreakKind`: rock thud, pentatonic crystal/gold chimes, ore crackle, metal clank, core boom, fire, frost, root); new `vent`/`nova` core sounds; per-biome ambient bed (`setBiome`, drone + wind, jungle chirps, ice/gold bells via `tickAmbient`); `dispose()` closes the context when a world ends.
 - Verified only technically (not by ear): e2e plays every voice in all 5 biomes without errors and keeps the master peak <= 1. Levels measured in Chrome: ambient bed far below effects. Taste needs a listening pass by the user.
+
+## Offline progress + larger worlds
+- Offline progress (`src/world/offline.ts`, `Game.applyOffline`): `Game.income` is a smoothed MP/s (5 s windows, idle windows ignored), saved as optional `income` (old saves: 0.5 x totalMp/playTime). On load, absence >= 5 min grants `min(away, 2 h) x income x 0.4` MP, realised as terrain cleared top-down row by row (like the Autopilot layers), stats updated, "Willkommen zurück" toast.
+- Cores are never attacked: Core Material, Titanium armour and every cell within `shell + 12` of any core (also destroyed ones) are skipped; nothing is done once all cores are gone. No effects/sound fire (`world.onDestroy` suspended during the clear).
+- Worlds: default 1536 x 2560 (was 1024 x 2048), +512 per Echo, cap 5120 (was 4096). Existing saves keep their own size. Bench (Chrome/SwiftShader): boot 1.7 s, heap ~62 MB at default size.
+- Autopilot minutes Echo 0-5 (seed 1337, ideal buying): 64 / 76.5 / 85.4 / 96 / 101.7 / 135.6 (monotonic; Echo 5 jump is the known open item).
+- Tests: unit +5 (offline budget/cap, top-down clear, multiplier, cores+armour+zone untouched); e2e: offline after 90 min away (cores intact, toast), deeper-world test updated.

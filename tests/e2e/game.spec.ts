@@ -636,9 +636,49 @@ test('echo worlds show their biome name and get more cores', async ({ page }) =>
 test('Echo worlds are deeper', async ({ page }) => {
   const errors = collectErrors(page);
   await start(page, URL + '?seed=7&echo=2');
-  expect(await page.evaluate(() => window.__game!.world.height)).toBe(3072);
-  expect(await page.evaluate(() => window.__game!.world.width)).toBe(1024);
+  expect(await page.evaluate(() => window.__game!.world.height)).toBe(3584);
+  expect(await page.evaluate(() => window.__game!.world.width)).toBe(1536);
   expect(await page.evaluate(() => window.__game!.cores.length)).toBe(5);
+  expect(errors).toEqual([]);
+});
+
+test('offline progress after a long absence clears terrain but never touches the cores', async ({ page }) => {
+  const errors = collectErrors(page);
+  await start(page, URL + '?seed=4242&size=512');
+  await page.evaluate(() => { (window.__game as any).income = 40; });
+  await page.keyboard.press('Escape');
+  await page.locator('#btn-save').click();
+  await expect(page.locator('#toast')).toContainText('gespeichert');
+  // Pretend the save is 90 minutes old.
+  await page.evaluate(() => new Promise<void>((res, rej) => {
+    const r = indexedDB.open('projekt-terra', 1);
+    r.onsuccess = () => {
+      const tx = r.result.transaction('saves', 'readwrite');
+      const os = tx.objectStore('saves');
+      const g = os.get('main');
+      g.onsuccess = () => { const d = g.result; d.savedAt = Date.now() - 90 * 60_000; os.put(d, 'main'); };
+      tx.oncomplete = () => { r.result.close(); res(); };
+      tx.onerror = () => rej(tx.error);
+    };
+    r.onerror = () => rej(r.error);
+  }));
+  const before = await page.evaluate(() => {
+    const g = window.__game! as any;
+    return { solid: g.world.countSolid(), mp: g.progression.mp };
+  });
+  await page.reload();
+  await page.locator('#btn-continue').click();
+  await page.waitForFunction(() => !!window.__game);
+  await expect(page.locator('#loading')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('Willkommen zurück');
+  await expect(page.locator('#toast')).toContainText('Kerne bleiben unberührt');
+  const after = await page.evaluate(() => {
+    const g = window.__game! as any;
+    return { solid: g.world.countSolid(), mp: g.progression.mp, cores: g.cores.map((c: any) => [c.total, c.remaining]) };
+  });
+  expect(after.solid).toBeLessThan(before.solid - 1000);
+  expect(after.mp).toBeGreaterThan(before.mp + 1000);
+  for (const [total, remaining] of after.cores) expect(remaining).toBe(total);
   expect(errors).toEqual([]);
 });
 
