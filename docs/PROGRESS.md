@@ -203,3 +203,7 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 - Worlds: default 1536 x 2560 (was 1024 x 2048), +512 per Echo, cap 5120 (was 4096). Existing saves keep their own size. Bench (Chrome/SwiftShader): boot 1.7 s, heap ~62 MB at default size.
 - Autopilot minutes Echo 0-5 (seed 1337, ideal buying): 64 / 76.5 / 85.4 / 96 / 101.7 / 135.6 (monotonic; Echo 5 jump is the known open item).
 - Tests: unit +5 (offline budget/cap, top-down clear, multiplier, cores+armour+zone untouched); e2e: offline after 90 min away (cores intact, toast), deeper-world test updated.
+
+## Autopilot: revisit unfinished layers
+- Screenshots + probe (default 1536 wide, 400 s): bands 2/3 were left at 8 % / 27 % because the 45 s per-band budget is too short for the wider world and the sweep never returned. Now `apAdvance`: a band left with > 2 % (was 5 %) leftovers is queued and revisited (max 2 retries) once the sweep is 3 bands deeper. Probe after the change: bands 0-2 at 0.1-2.7 %.
+- Autopilot minutes Echo 0-5 (seed 1337): 79.9 / 97.2 / 105.4 / 114.1 / 125.8 / 142.6 (monotonic, Echo 5 jump now +17).

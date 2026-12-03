@@ -757,6 +757,10 @@ export class Game {
   private apDir = 1;
   /** Top of the flat layer grid (highest terrain point); layers are absolute rows below it. */
   private apBase = 0;
+  /** Deepest band reached by the sweep; bands left unfinished are revisited later (`apRedo`). */
+  private apFront = -1;
+  private readonly apRedo: number[] = [];
+  private readonly apTries = new Map<number, number>();
   /** True while the autopilot sweeps a layer (laser then cuts the band systematically). */
   private apSweep = false;
   private apBandY = 0;
@@ -1001,13 +1005,16 @@ export class Game {
       this.apWasFight = false;
       this.apK = 0;
       this.apBandK = -1;
+      this.apFront = -1;
+      this.apRedo.length = 0;
+      this.apTries.clear();
     }
     const tx = c.dx;
     const ty = c.dy;
     const tdist = c.dist;
     if (tdist < 2) return;
     const BAND_H = 7;
-    const BAND_CRUMBS = 0.05 * BAND_H * (w.width - 8); // a band with < 5 % left counts as clean
+    const BAND_CRUMBS = 0.02 * BAND_H * (w.width - 8); // a band with < 5 % left counts as clean
     if (!this.apReady) {
       this.apReady = true;
       this.apDir = d.x < w.width / 2 ? 1 : -1;
@@ -1016,6 +1023,9 @@ export class Game {
       this.apBase = Math.floor(top);
       this.apBandK = -1;
       this.apK = Math.max(0, Math.floor((d.y - this.apBase) / BAND_H));
+      this.apFront = this.apK - 1;
+      this.apRedo.length = 0;
+      this.apTries.clear();
     }
     this.apSweep = false;
     let gx: number;
@@ -1044,7 +1054,7 @@ export class Game {
             if (Math.abs(nx - d.x) > 2) this.apDir = nx > d.x ? 1 : -1;
             break;
           }
-          this.apK++;
+          this.apAdvance(lo, hi, BAND_H, BAND_CRUMBS);
           this.apBandK = this.apK;
           this.apBandTime = 0;
         }
@@ -1062,6 +1072,20 @@ export class Game {
       if (this.laserOn) speed = Math.min(1, 0.35 + 0.05 * this.progression.level('laserDamage'));
     }
     this.steerAp(gx, gy, speed);
+  }
+
+  /** Leaves the current band; one that still has leftovers is queued for up to two later revisits. */
+  private apAdvance(lo: number, hi: number, bandH: number, crumbs: number): void {
+    const k = this.apK;
+    if (k > this.apFront) this.apFront = k;
+    const tries = this.apTries.get(k) ?? 0;
+    if (tries < 2 && this.bandSolid(lo, hi, this.apBase + k * bandH, bandH) > crumbs) {
+      this.apTries.set(k, tries + 1);
+      this.apRedo.push(k);
+    }
+    // Revisit the shallowest unfinished band once the sweep is a few bands deeper.
+    if (this.apRedo.length > 0 && this.apFront - this.apRedo[0] >= 3) this.apK = this.apRedo.shift()!;
+    else this.apK = this.apFront + 1;
   }
 
   /** Steers the rig along (gx,gy); if terrain blocks, marks the blocking cell for the laser. */
