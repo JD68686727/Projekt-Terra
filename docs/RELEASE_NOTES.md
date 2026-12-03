@@ -8,7 +8,7 @@ First complete build. Final title still pending.
 - 36 upgrades across laser, pulse, drill, nano, fracture, resonance, automation and systems; two currencies (Material Points, Resonance Fragments).
 - Resonance chain reactions through crystal veins; volatile ore explosions.
 - Automation: auto-targeting laser with material recognition, placeable laser emitters.
-- World 1536×2560 with caves, veins, titanium bands and hidden vaults.
+- World 1280×2560 with caves, veins, titanium bands and hidden vaults.
 - Three resonance cores, deeper ones larger and shielded (×1 / ×3 / ×6); ending after the third core.
 - Replay: "New world" with Echo level (+25 % MP per level).
 

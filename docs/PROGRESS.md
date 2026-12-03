@@ -212,3 +212,6 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 - The Autopilot only goes to the next band when the current one is completely empty (no time budget, no crumb tolerance, no revisit queue). Cells inside the zone of a still-living core (shell + 8) are ignored; the core fight handles them.
 - Probe (400 s, 1536 wide): bands 0-3 at 0 leftover cells.
 - Cost: Autopilot minutes (ideal buying, seed 1337) Echo 0-2: 112 / 134 / 148; Echo 3-5 did not finish within the 150 min probe limit. World size/width is the lever if this is too long.
+
+## World width 1280
+- Default world 1280 x 2560 (was 1536) so strict layers stay playable. Autopilot minutes Echo 0-4 (seed 1337, ideal buying): 92 / 108 / 119 / 144 / 150; Echo 5 did not finish within the 150 min probe limit (5 of 6 cores at 135 min).

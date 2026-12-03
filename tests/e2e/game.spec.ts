@@ -637,7 +637,7 @@ test('Echo worlds are deeper', async ({ page }) => {
   const errors = collectErrors(page);
   await start(page, URL + '?seed=7&echo=2');
   expect(await page.evaluate(() => window.__game!.world.height)).toBe(3584);
-  expect(await page.evaluate(() => window.__game!.world.width)).toBe(1536);
+  expect(await page.evaluate(() => window.__game!.world.width)).toBe(1280);
   expect(await page.evaluate(() => window.__game!.cores.length)).toBe(5);
   expect(errors).toEqual([]);
 });
