@@ -757,10 +757,6 @@ export class Game {
   private apDir = 1;
   /** Top of the flat layer grid (highest terrain point); layers are absolute rows below it. */
   private apBase = 0;
-  /** Deepest band reached by the sweep; bands left unfinished are revisited later (`apRedo`). */
-  private apFront = -1;
-  private readonly apRedo: number[] = [];
-  private readonly apTries = new Map<number, number>();
   /** True while the autopilot sweeps a layer (laser then cuts the band systematically). */
   private apSweep = false;
   private apBandY = 0;
@@ -935,24 +931,34 @@ export class Game {
 
   private apWasFight = false;
   private apBandK = -1;
-  private apBandTime = 0;
   private apNextTick = -999;
 
-  private bandSolid(lo: number, hi: number, y0: number, h: number): number {
-    let n = 0;
-    for (let y = Math.floor(y0); y < y0 + h; y++) for (let x = lo; x <= hi; x++) if (this.world.getMat(x, y) !== Mat.Air) n++;
-    return n;
+  /** Alive-core zones (core + armour + margin) that a layer sweep ignores: the core fight handles those. */
+  private bandZones(y0: number, h: number): { x: number; y: number; r2: number }[] {
+    const out: { x: number; y: number; r2: number }[] = [];
+    for (const c of this.cores) {
+      if (c.remaining === 0) continue;
+      const r = c.site.shell + 8;
+      if (c.site.y + r >= y0 && c.site.y - r <= y0 + h) out.push({ x: c.site.x, y: c.site.y, r2: r * r });
+    }
+    return out;
+  }
+
+  private bandCell(x: number, y: number, zones: { x: number; y: number; r2: number }[]): boolean {
+    if (this.world.getMat(x, y) === Mat.Air) return false;
+    for (const z of zones) if ((x - z.x) ** 2 + (y - z.y) ** 2 <= z.r2) return false;
+    return true;
   }
 
   /** Column of the solid cell nearest (horizontally) to x within rows [y0, y0+h), or -1 if the band is clean. */
   private bandNearestX(lo: number, hi: number, y0: number, h: number, x: number): number {
-    const w = this.world;
     const cx = Math.min(hi, Math.max(lo, Math.floor(x)));
     const ya = Math.floor(y0);
+    const zones = this.bandZones(y0, h);
     for (let r = 0; cx - r >= lo || cx + r <= hi; r++) {
       for (let y = ya; y < ya + h; y++) {
-        if (cx + r <= hi && w.getMat(cx + r, y) !== Mat.Air) return cx + r;
-        if (r > 0 && cx - r >= lo && w.getMat(cx - r, y) !== Mat.Air) return cx - r;
+        if (cx + r <= hi && this.bandCell(cx + r, y, zones)) return cx + r;
+        if (r > 0 && cx - r >= lo && this.bandCell(cx - r, y, zones)) return cx - r;
       }
     }
     return -1;
@@ -1005,16 +1011,12 @@ export class Game {
       this.apWasFight = false;
       this.apK = 0;
       this.apBandK = -1;
-      this.apFront = -1;
-      this.apRedo.length = 0;
-      this.apTries.clear();
     }
     const tx = c.dx;
     const ty = c.dy;
     const tdist = c.dist;
     if (tdist < 2) return;
     const BAND_H = 7;
-    const BAND_CRUMBS = 0.02 * BAND_H * (w.width - 8); // a band with < 5 % left counts as clean
     if (!this.apReady) {
       this.apReady = true;
       this.apDir = d.x < w.width / 2 ? 1 : -1;
@@ -1023,9 +1025,6 @@ export class Game {
       this.apBase = Math.floor(top);
       this.apBandK = -1;
       this.apK = Math.max(0, Math.floor((d.y - this.apBase) / BAND_H));
-      this.apFront = this.apK - 1;
-      this.apRedo.length = 0;
-      this.apTries.clear();
     }
     this.apSweep = false;
     let gx: number;
@@ -1040,24 +1039,21 @@ export class Game {
       const hi = w.width - 4;
       if (this.apBandK !== this.apK) {
         this.apBandK = this.apK;
-        this.apBandTime = 0;
         this.apNextTick = -999;
       }
-      this.apBandTime += 1 / 60;
       // Head for the nearest leftover in this band (checked a few times per second); advance when clean.
       if (this.apTick - this.apNextTick >= 12) {
         this.apNextTick = this.apTick;
         for (let guard = 0; guard < 60; guard++) {
           const nx = this.bandNearestX(lo, hi, this.apBase + this.apK * BAND_H, BAND_H, d.x);
-          // Unreachable leftovers must not stall the sweep forever: each band has a time budget.
-          if (nx >= 0 && this.apBandTime <= 45 && this.bandSolid(lo, hi, this.apBase + this.apK * BAND_H, BAND_H) > BAND_CRUMBS) {
+          // A band is only left when nothing solid remains in it (core zones aside): no time limit.
+          if (nx >= 0) {
             if (Math.abs(nx - d.x) > 2) this.apDir = nx > d.x ? 1 : -1;
             break;
           }
-          this.apAdvance(lo, hi, BAND_H, BAND_CRUMBS);
+          this.apK++;
           this.apBandK = this.apK;
-          this.apBandTime = 0;
-        }
+          }
       }
       const yd = this.apBase + this.apK * BAND_H + BAND_H / 2;
       const xa = Math.min(w.width - 2, Math.max(2, d.x + this.apDir * 6));
@@ -1072,20 +1068,6 @@ export class Game {
       if (this.laserOn) speed = Math.min(1, 0.35 + 0.05 * this.progression.level('laserDamage'));
     }
     this.steerAp(gx, gy, speed);
-  }
-
-  /** Leaves the current band; one that still has leftovers is queued for up to two later revisits. */
-  private apAdvance(lo: number, hi: number, bandH: number, crumbs: number): void {
-    const k = this.apK;
-    if (k > this.apFront) this.apFront = k;
-    const tries = this.apTries.get(k) ?? 0;
-    if (tries < 2 && this.bandSolid(lo, hi, this.apBase + k * bandH, bandH) > crumbs) {
-      this.apTries.set(k, tries + 1);
-      this.apRedo.push(k);
-    }
-    // Revisit the shallowest unfinished band once the sweep is a few bands deeper.
-    if (this.apRedo.length > 0 && this.apFront - this.apRedo[0] >= 3) this.apK = this.apRedo.shift()!;
-    else this.apK = this.apFront + 1;
   }
 
   /** Steers the rig along (gx,gy); if terrain blocks, marks the blocking cell for the laser. */

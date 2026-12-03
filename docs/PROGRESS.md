@@ -207,3 +207,8 @@ Each biome has its own core behaviour; the player gets a toast when first approa
 ## Autopilot: revisit unfinished layers
 - Screenshots + probe (default 1536 wide, 400 s): bands 2/3 were left at 8 % / 27 % because the 45 s per-band budget is too short for the wider world and the sweep never returned. Now `apAdvance`: a band left with > 2 % (was 5 %) leftovers is queued and revisited (max 2 retries) once the sweep is 3 bands deeper. Probe after the change: bands 0-2 at 0.1-2.7 %.
 - Autopilot minutes Echo 0-5 (seed 1337): 79.9 / 97.2 / 105.4 / 114.1 / 125.8 / 142.6 (monotonic, Echo 5 jump now +17).
+
+## Autopilot: strict layers (no time limit)
+- The Autopilot only goes to the next band when the current one is completely empty (no time budget, no crumb tolerance, no revisit queue). Cells inside the zone of a still-living core (shell + 8) are ignored; the core fight handles them.
+- Probe (400 s, 1536 wide): bands 0-3 at 0 leftover cells.
+- Cost: Autopilot minutes (ideal buying, seed 1337) Echo 0-2: 112 / 134 / 148; Echo 3-5 did not finish within the 150 min probe limit. World size/width is the lever if this is too long.
